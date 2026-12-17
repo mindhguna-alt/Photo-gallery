@@ -1,0 +1,122 @@
+// ฟังก์ชันช่วยเหลือเกี่ยวกับ Google Drive (v3 REST API)
+const API_BASE = 'https://www.googleapis.com/drive/v3/files';
+const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
+
+export const hasApiKey = () => Boolean(API_KEY && !API_KEY.includes('ใส่_API_KEY'));
+
+/** ดึง Folder ID จากลิงก์เต็มของ Google Drive (หรือรับ ID ตรงๆ ก็ได้) */
+export function extractFolderId(input) {
+  if (!input) return '';
+  const s = String(input).trim();
+  let m = s.match(/\/folders\/([a-zA-Z0-9_-]{10,})/);
+  if (m) return m[1];
+  m = s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (m) return m[1];
+  if (/^[a-zA-Z0-9_-]{15,}$/.test(s)) return s;
+  return '';
+}
+
+/** ดึง File ID จากลิงก์แชร์ไฟล์ Google Drive */
+export function extractFileId(input) {
+  if (!input) return '';
+  const s = String(input).trim();
+  let m = s.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (m) return m[1];
+  m = s.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (m) return m[1];
+  m = s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (m) return m[1];
+  return '';
+}
+
+/** แปลงลิงก์แชร์ไฟล์ Google Drive -> Direct Image URL (ลิงก์รูปทั่วไปคืนค่าเดิม) */
+export function toDirectImageUrl(input, size = 'w1600') {
+  if (!input || !String(input).trim()) return '';
+  const s = String(input).trim();
+  if (/drive\.google\.com|docs\.google\.com/.test(s)) {
+    const id = extractFileId(s);
+    if (id) return `https://lh3.googleusercontent.com/d/${id}=${size}`;
+  }
+  return s;
+}
+
+/** ลิงก์สำรองกรณีรูปหลักโหลดไม่ขึ้น */
+export function fallbackFileImage(id, size = 1600) {
+  return `https://drive.google.com/thumbnail?id=${id}&sz=w${size}`;
+}
+
+/** URL รูปย่อ/รูปขนาดต่างๆ ของไฟล์ที่ได้จาก API */
+export function thumbUrl(file, size = 600) {
+  if (file.thumbnailLink) {
+    return file.thumbnailLink.replace(/=[sw]\d+.*$/, `=w${size}`);
+  }
+  return fallbackFileImage(file.id, size);
+}
+
+/** ลิงก์ดาวน์โหลดไฟล์ต้นฉบับความละเอียดสูง */
+export function downloadUrl(id) {
+  return `https://drive.google.com/uc?export=download&id=${id}`;
+}
+
+/** ลิงก์เปิดโฟลเดอร์ใน Google Drive */
+export function folderUrl(id) {
+  return `https://drive.google.com/drive/folders/${id}`;
+}
+
+/** ตัดตัวเลขนำหน้าชื่อโฟลเดอร์ เช่น "01_พิธีเช้า" -> "พิธีเช้า" */
+export function cleanFolderName(name = '') {
+  const cleaned = name.replace(/^\s*\d+\s*[_\-.)\s]+\s*/, '').trim();
+  return cleaned || name;
+}
+
+async function driveList(params) {
+  let pageToken = '';
+  const all = [];
+  do {
+    const qs = new URLSearchParams({
+      ...params,
+      key: API_KEY || '',
+      pageSize: '1000',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const res = await fetch(`${API_BASE}?${qs.toString()}`);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const j = await res.json();
+        detail = j?.error?.message || '';
+      } catch (_) {
+        /* ignore */
+      }
+      if (res.status === 404) throw new Error('ไม่พบโฟลเดอร์ใน Google Drive (ตรวจสอบลิงก์อีกครั้ง)');
+      if (res.status === 403)
+        throw new Error('เข้าถึงโฟลเดอร์ไม่ได้ — ตรวจสอบว่าแชร์เป็น "ทุกคนที่มีลิงก์" และตั้งค่า API Key ถูกต้อง');
+      if (res.status === 400) throw new Error(`API Key ไม่ถูกต้องหรือยังไม่ได้ตั้งค่า (${detail})`);
+      throw new Error(detail || `เกิดข้อผิดพลาด (${res.status})`);
+    }
+    const data = await res.json();
+    all.push(...(data.files || []));
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return all;
+}
+
+/** ค้นหาโฟลเดอร์ย่อยทั้งหมด เรียงตามชื่อ */
+export function listSubfolders(parentId) {
+  return driveList({
+    q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+    orderBy: 'name',
+    fields: 'nextPageToken, files(id, name)',
+  });
+}
+
+/** ดึงรูปภาพในโฟลเดอร์ เรียงตามชื่อไฟล์ */
+export function listImages(folderId) {
+  return driveList({
+    q: `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
+    orderBy: 'name',
+    fields: 'nextPageToken, files(id, name, thumbnailLink, imageMediaMetadata(width, height, rotation))',
+  });
+}
