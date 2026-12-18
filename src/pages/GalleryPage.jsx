@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import StudioLogo from '../components/StudioLogo.jsx';
 import MasonryGrid from '../components/MasonryGrid.jsx';
 import Lightbox from '../components/Lightbox.jsx';
 import QRModal from '../components/QRModal.jsx';
 import Footer from '../components/Footer.jsx';
-import WelcomeModal from '../components/WelcomeModal.jsx';
+import Hero from '../components/Hero.jsx';
 import studioConfig from '../config/studioConfig.js';
-import { decodePayload, formatThaiDate, resolveStudio } from '../utils/share.js';
+import { decodePayload, resolveStudio } from '../utils/share.js';
+import { resolveTheme, applyThemeToDocument } from '../utils/theme.js';
 import {
   listSubfolders,
   listImages,
@@ -21,6 +22,10 @@ export default function GalleryPage() {
   const [params] = useSearchParams();
   const payload = useMemo(() => decodePayload(params.get('d')), [params]);
   const studio = useMemo(() => resolveStudio(payload, studioConfig), [payload]);
+  const theme = useMemo(() => resolveTheme(payload?.t), [payload]);
+
+  // ใช้โทนสีที่ช่างภาพเลือกกับทั้งหน้า (รวมพื้นหลัง)
+  useLayoutEffect(() => applyThemeToDocument(theme), [theme]);
 
   const [folders, setFolders] = useState([]); // โฟลเดอร์ย่อย
   const [activeId, setActiveId] = useState('');
@@ -32,25 +37,6 @@ export default function GalleryPage() {
   const [lightbox, setLightbox] = useState(-1);
   const [showQr, setShowQr] = useState(false);
   const galleryRef = useRef(null);
-  const welcomeKey = payload ? `welcomed:${payload.f}` : '';
-  const [showWelcome, setShowWelcome] = useState(() => {
-    try {
-      return !sessionStorage.getItem(welcomeKey);
-    } catch (_) {
-      return true;
-    }
-  });
-
-  // ปิดป็อปอัพต้อนรับ แล้วเลื่อนไปที่รูปภาพ
-  const closeWelcome = () => {
-    setShowWelcome(false);
-    try {
-      sessionStorage.setItem(welcomeKey, '1');
-    } catch (_) {
-      /* ignore */
-    }
-    setTimeout(() => galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-  };
 
   const pageUrl = typeof window !== 'undefined' ? window.location.href : '';
 
@@ -71,7 +57,7 @@ export default function GalleryPage() {
       setInitLoading(false);
       return undefined;
     }
-    document.title = `${payload.n} | Photo Gallery`;
+    document.title = `${payload.n} | ${studio.studioName}`;
     let cancel = false;
     (async () => {
       try {
@@ -93,10 +79,12 @@ export default function GalleryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload]);
 
+  const scrollToGallery = () => galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   const onSelectTab = async (id) => {
     setActiveId(id);
     setLightbox(-1);
-    galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToGallery();
     try {
       await loadImages(id);
     } catch (e) {
@@ -131,37 +119,12 @@ export default function GalleryPage() {
     : '';
 
   return (
-    <div className="min-h-screen bg-cocoa-900">
-      {/* ===== Hero Cover ===== */}
-      <section className="relative flex h-[100svh] min-h-[520px] w-full items-end justify-center overflow-hidden bg-cocoa-950">
-        {coverSrc && (
-          <img
-            src={coverSrc}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover"
-            onError={(e) => {
-              if (coverFallback && e.currentTarget.src !== coverFallback) e.currentTarget.src = coverFallback;
-            }}
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-cocoa-950 via-cocoa-950/50 to-black/20" />
-        <div className="relative z-10 w-full px-6 pb-16 text-center">
-          <StudioLogo studio={studio} size="lg" />
-          <div className="mx-auto my-6 h-px w-14 bg-gold-500/60" />
-          <h1 className="font-serif text-3xl font-medium leading-snug text-ivory md:text-5xl">{payload.n}</h1>
-          {payload.d && <p className="mt-3 text-sm tracking-widest text-gold-300">{formatThaiDate(payload.d)}</p>}
-          <button
-            className="btn-gold mt-8"
-            onClick={() => galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          >
-            ดูรูปภาพ
-          </button>
-        </div>
-      </section>
+    <div className="min-h-screen bg-cocoa-900 text-ivory">
+      {/* ===== หน้าปก: รูปปก + ชื่อสตู + ชื่องาน + วันที่ + ช่องทางติดต่อ ===== */}
+      <Hero studio={studio} payload={payload} coverSrc={coverSrc} coverFallback={coverFallback} onView={scrollToGallery} />
 
-      {/* ===== Tabs + QR ===== */}
-      <div ref={galleryRef} className="scroll-mt-0" />
+      {/* ===== แท็บหมวดหมู่ + ปุ่ม QR ===== */}
+      <div ref={galleryRef} />
       <div className="sticky top-0 z-30 border-b border-gold-500/20 bg-cocoa-900/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-3">
           <div className="no-scrollbar flex flex-1 gap-2 overflow-x-auto">
@@ -172,7 +135,7 @@ export default function GalleryPage() {
                   onClick={() => onSelectTab(f.id)}
                   className={`shrink-0 whitespace-nowrap rounded-full px-5 py-2 text-sm transition ${
                     activeId === f.id
-                      ? 'bg-gold-500 font-medium text-cocoa-950'
+                      ? 'bg-gold-500 font-medium text-ongold'
                       : 'border border-cocoa-600 text-ivory/70 hover:border-gold-500/60'
                   }`}
                 >
@@ -193,9 +156,9 @@ export default function GalleryPage() {
         </div>
       </div>
 
-      {/* ===== Photos ===== */}
+      {/* ===== รูปภาพ ===== */}
       <main className="mx-auto max-w-6xl px-2 pt-4 md:px-4">
-        {error && <p className="my-10 rounded-xl bg-red-500/10 p-4 text-center text-sm text-red-300">{error}</p>}
+        {error && <p className="my-10 rounded-xl bg-red-500/10 p-4 text-center text-sm text-red-500">{error}</p>}
 
         {(initLoading || loadingId === activeId) && !images.length && !error && (
           <p className="py-20 text-center text-sm tracking-widest text-gold-300 animate-pulse">กำลังโหลดรูปภาพ…</p>
@@ -212,19 +175,23 @@ export default function GalleryPage() {
           </>
         )}
 
-        <div className="mt-10 text-center">
+        <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
           <a href={folderUrl(payload.f)} target="_blank" rel="noreferrer" className="btn-gold">
-            ⬇ ดาวน์โหลดทั้งหมด (Google Drive)
+            📂 เปิด Google Drive ต้นฉบับ (ทั้งงาน)
           </a>
+          {folders.length > 0 && activeId && (
+            <a href={folderUrl(activeId)} target="_blank" rel="noreferrer" className="btn-outline">
+              ⬇ ดาวน์โหลดหมวดนี้
+            </a>
+          )}
         </div>
       </main>
 
-      <Footer pageUrl={pageUrl} studio={studio} />
+      <Footer studio={studio} />
 
       {lightbox >= 0 && (
         <Lightbox images={images} index={lightbox} onClose={() => setLightbox(-1)} onChange={setLightbox} />
       )}
-      {showWelcome && <WelcomeModal studio={studio} payload={payload} folders={folders} onView={closeWelcome} />}
       {showQr && <QRModal url={pageUrl} title={payload.n} onClose={() => setShowQr(false)} />}
     </div>
   );

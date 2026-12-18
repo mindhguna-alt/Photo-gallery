@@ -1,6 +1,6 @@
 // Service Worker แบบเรียบง่าย: ทำให้ติดตั้งเป็นแอปได้ และเปิดตัวเว็บได้เร็วขึ้น
 // หมายเหตุ: ไม่แคชรูปภาพ/ข้อมูลจาก Google Drive (เป็นคนละโดเมน) เพื่อให้ได้ข้อมูลล่าสุดเสมอ
-const CACHE = 'gallery-shell-v1';
+const CACHE = 'gallery-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {

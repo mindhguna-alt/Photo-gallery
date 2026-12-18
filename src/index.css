@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ธีมเริ่มต้น (ช็อกโกแลต + ทอง) — หน้าแกลลอรี่จะเขียนทับค่าเหล่านี้ตามธีมที่ช่างภาพเลือก */
+:root {
+  --c-cocoa-950: 18 12 8;
+  --c-cocoa-900: 26 18 13;
+  --c-cocoa-800: 36 24 18;
+  --c-cocoa-700: 51 35 26;
+  --c-cocoa-600: 74 52 39;
+  --c-gold-300: 230 207 159;
+  --c-gold-400: 216 185 122;
+  --c-gold-500: 201 169 106;
+  --c-gold-600: 168 138 79;
+  --c-ivory: 246 241 231;
+  --c-on-gold: 18 12 8;
+}
+
 html {
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
@@ -22,7 +37,7 @@ body {
 
 @layer components {
   .btn-gold {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-gold-500 px-6 py-3 text-sm font-medium text-cocoa-950 transition hover:bg-gold-400 active:scale-95;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-gold-500 px-6 py-3 text-sm font-medium text-ongold transition hover:bg-gold-400 active:scale-95;
   }
   .btn-outline {
     @apply inline-flex items-center justify-center gap-2 rounded-full border border-gold-500/60 px-6 py-3 text-sm font-medium text-gold-300 transition hover:bg-gold-500/10 active:scale-95;

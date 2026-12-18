@@ -5,9 +5,28 @@ import QRImage, { useQrDataUrl, downloadDataUrl } from '../components/QRImage.js
 import { extractFolderId, extractFileId, hasApiKey } from '../utils/drive.js';
 import { buildGalleryUrl, copyText, packStudio } from '../utils/share.js';
 import studioConfig from '../config/studioConfig.js';
+import {
+  THEME_PRESETS,
+  DEFAULT_THEME_ID,
+  buildThemeVars,
+  packTheme,
+  themeStyle,
+} from '../utils/theme.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const PROFILE_KEY = 'studioProfile';
+const THEME_KEY = 'galleryTheme';
+
+function loadTheme() {
+  const base = { mode: 'preset', presetId: DEFAULT_THEME_ID, bg: '#1a120d', accent: '#c9a96a' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(THEME_KEY) || 'null');
+    if (saved && typeof saved === 'object') return { ...base, ...saved };
+  } catch (_) {
+    /* ignore */
+  }
+  return base;
+}
 
 // ช่องกรอกข้อมูลสตูดิโอ [ชื่อฟิลด์, ป้ายกำกับ, ตัวอย่าง]
 const STUDIO_FIELDS = [
@@ -34,6 +53,7 @@ function loadProfile() {
 
 export default function CreatePage() {
   const [studio, setStudio] = useState(loadProfile);
+  const [theme, setTheme] = useState(loadTheme);
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(today());
   const [folderLink, setFolderLink] = useState('');
@@ -55,8 +75,11 @@ export default function CreatePage() {
     if (!folderId) return setError('ลิงก์โฟลเดอร์ Google Drive ไม่ถูกต้อง — ลองคัดลอกลิงก์จากปุ่ม "แชร์" ใหม่อีกครั้ง');
 
     const payload = { n: title.trim(), d: date, f: folderId, s: packStudio(studio) };
+    const t = packTheme(theme);
+    if (t) payload.t = t; // โทนสีที่เลือก (ธีมเริ่มต้นไม่ต้องฝัง)
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(studio)); // จำข้อมูลสตูดิโอไว้ใช้ครั้งต่อไป
+      localStorage.setItem(THEME_KEY, JSON.stringify(theme)); // จำโทนสีที่เลือกไว้
     } catch (_) {
       /* ignore */
     }
@@ -149,6 +172,83 @@ export default function CreatePage() {
                 onChange={(e) => setCoverLink(e.target.value)}
               />
             )}
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm text-gold-300">โทนสีหน้าแกลลอรี่</label>
+            <div className="grid grid-cols-3 gap-2">
+              {THEME_PRESETS.map((p) => {
+                const active = theme.mode === 'preset' && theme.presetId === p.id;
+                return (
+                  <button
+                    type="button"
+                    key={p.id}
+                    onClick={() => setTheme((t) => ({ ...t, mode: 'preset', presetId: p.id }))}
+                    className={`rounded-xl border p-2 text-center text-xs transition ${
+                      active ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-cocoa-600 text-ivory/60'
+                    }`}
+                  >
+                    <span
+                      className="mx-auto mb-1.5 flex h-9 w-9 items-center justify-center rounded-full border border-white/20"
+                      style={{ background: p.bg }}
+                    >
+                      <span className="h-3.5 w-3.5 rounded-full" style={{ background: p.accent }} />
+                    </span>
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => ({ ...t, mode: 'custom' }))}
+              className={`mt-2 w-full rounded-xl border px-3 py-2.5 text-sm transition ${
+                theme.mode === 'custom' ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-cocoa-600 text-ivory/60'
+              }`}
+            >
+              🎨 กำหนดสีเอง
+            </button>
+
+            {theme.mode === 'custom' && (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {[
+                  ['bg', 'สีพื้นหลัง'],
+                  ['accent', 'สีเน้น (ปุ่ม/เส้น/ตัวอักษรเด่น)'],
+                ].map(([key, label]) => (
+                  <label key={key} className="block text-xs text-ivory/60">
+                    {label}
+                    <input
+                      type="color"
+                      value={theme[key]}
+                      onChange={(e) => setTheme((t) => ({ ...t, [key]: e.target.value }))}
+                      className="mt-1 block h-11 w-full cursor-pointer rounded-lg border border-cocoa-600 bg-transparent"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {/* ตัวอย่างสีย่อส่วน */}
+            {(() => {
+              const sel =
+                theme.mode === 'custom'
+                  ? { bg: theme.bg, accent: theme.accent }
+                  : THEME_PRESETS.find((p) => p.id === theme.presetId) || THEME_PRESETS[0];
+              return (
+                <div
+                  style={themeStyle(buildThemeVars(sel.bg, sel.accent))}
+                  className="mt-3 rounded-2xl border border-white/10 bg-cocoa-900 p-4 text-center text-ivory"
+                >
+                  <p className="font-serif text-xs uppercase tracking-[0.3em] text-gold-400">{studio.studioName || 'Studio'}</p>
+                  <p className="mt-1 font-serif text-lg text-ivory">{title.trim() || 'ชื่องาน'}</p>
+                  <div className="mx-auto mt-2 flex max-w-[220px] gap-2">
+                    <span className="flex-1 rounded-full bg-gold-500 py-1.5 text-xs font-medium text-ongold">ดูรูปภาพ</span>
+                    <span className="flex-1 rounded-full border border-gold-500/60 py-1.5 text-xs text-gold-300">ดาวน์โหลด</span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <details className="rounded-xl border border-cocoa-600 bg-cocoa-900/40 p-4">

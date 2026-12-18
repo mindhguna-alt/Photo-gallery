@@ -46,11 +46,11 @@ export default function Lightbox({ images, index, onClose, onChange }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-black"
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white"
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
-      <div className="flex items-center justify-between px-4 py-3 text-sm text-ivory/80">
+      <div className="flex items-center justify-between px-4 py-3 text-sm text-white/80">
         <span>
           {index + 1} / {images.length}
         </span>
@@ -59,7 +59,7 @@ export default function Lightbox({ images, index, onClose, onChange }) {
             href={downloadUrl(file.id)}
             target="_blank"
             rel="noreferrer"
-            className="rounded-full bg-gold-500 px-4 py-2 text-xs font-medium text-cocoa-950"
+            className="rounded-full bg-gold-500 px-4 py-2 text-xs font-medium text-ongold"
           >
             ⬇ ดาวน์โหลดรูปนี้
           </a>
