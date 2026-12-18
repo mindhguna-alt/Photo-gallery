@@ -17,22 +17,22 @@ const studioConfig = {
   logoUrl: "",
 
   // Line ID ที่จะแสดงให้ลูกค้าเห็น
-  lineId: "@sarotee",
+  lineId: "@meeluxstudio",
 
   // ลิงก์กดแอด Line (รูปแบบ https://line.me/ti/p/~ตามด้วย Line ID)
   lineUrl: "https://line.me/ti/p/~@meeluxstudio",
 
   // เบอร์โทรศัพท์ (ใส่ขีดหรือไม่ใส่ก็ได้ ระบบตัดให้เองตอนกดโทร)
-  phone: "0927697123",
+  phone: "081-234-5678",
 
   // ชื่อเพจ Facebook ที่จะแสดงบนปุ่ม
   facebookName: "Meelux Studio",
 
   // ลิงก์เพจ Facebook
-  facebookUrl: "https://www.facebook.com/MindhugStudio/",
+  facebookUrl: "https://www.facebook.com/meeluxstudio",
 
   // ลิงก์ Instagram (ไม่บังคับ ถ้าเว้นว่าง "" ปุ่มจะถูกซ่อน)
-  instagramUrl: "",
+  instagramUrl: "https://www.instagram.com/meeluxstudio",
 };
 
 export default studioConfig;
