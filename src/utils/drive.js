@@ -1,4 +1,5 @@
 // ฟังก์ชันช่วยเหลือเกี่ยวกับ Google Drive (v3 REST API)
+import { i18nError } from '../i18n/index.jsx';
 const API_BASE = 'https://www.googleapis.com/drive/v3/files';
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
 
@@ -53,7 +54,12 @@ export function thumbUrl(file, size = 600) {
   return fallbackFileImage(file.id, size);
 }
 
-/** ลิงก์ดาวน์โหลดไฟล์ต้นฉบับความละเอียดสูง */
+/** URL ดึงไฟล์ต้นฉบับ (ไบต์จริง) ผ่าน Drive API — ใช้ดาวน์โหลดตรงจากเว็บโดยไม่ต้องเด้งไป Drive */
+export function mediaUrl(id) {
+  return `${API_BASE}/${id}?alt=media&supportsAllDrives=true&key=${API_KEY || ''}`;
+}
+
+/** ลิงก์ดาวน์โหลดไฟล์ต้นฉบับผ่านหน้า Drive (ใช้สำรองเมื่อดาวน์โหลดตรงไม่สำเร็จ) */
 export function downloadUrl(id) {
   return `https://drive.google.com/uc?export=download&id=${id}`;
 }
@@ -84,17 +90,30 @@ async function driveList(params) {
     const res = await fetch(`${API_BASE}?${qs.toString()}`);
     if (!res.ok) {
       let detail = '';
+      let reasons = '';
       try {
         const j = await res.json();
         detail = j?.error?.message || '';
+        const r1 = (j?.error?.errors || []).map((e) => e.reason);
+        const r2 = (j?.error?.details || []).map((d) => d.reason).filter(Boolean);
+        reasons = [...r1, ...r2].join(', ');
       } catch (_) {
         /* ignore */
       }
-      if (res.status === 404) throw new Error('ไม่พบโฟลเดอร์ใน Google Drive (ตรวจสอบลิงก์อีกครั้ง)');
-      if (res.status === 403)
-        throw new Error('เข้าถึงโฟลเดอร์ไม่ได้ — ตรวจสอบว่าแชร์เป็น "ทุกคนที่มีลิงก์" และตั้งค่า API Key ถูกต้อง');
-      if (res.status === 400) throw new Error(`API Key ไม่ถูกต้องหรือยังไม่ได้ตั้งค่า (${detail})`);
-      throw new Error(detail || `เกิดข้อผิดพลาด (${res.status})`);
+      const code = `[${res.status}${reasons ? ` ${reasons}` : ''}]`;
+      const has = (k) => reasons.includes(k) || detail.includes(k);
+
+      if (has('API_KEY_HTTP_REFERRER_BLOCKED') || /referer|referrer/i.test(detail))
+        throw i18nError('derr.referrer', { origin: window.location.origin, code });
+      if (has('API_KEY_SERVICE_BLOCKED') || has('API_KEY_INVALID') || res.status === 400)
+        throw i18nError('derr.keyBlocked', { code });
+      if (has('accessNotConfigured') || has('SERVICE_DISABLED')) throw i18nError('derr.notEnabled', { code });
+      if (has('rateLimitExceeded') || has('userRateLimitExceeded') || has('dailyLimit') || res.status === 429)
+        throw i18nError('derr.rate', { code });
+      if (res.status === 404) throw i18nError('derr.notFound', { code });
+      if (res.status === 403) throw i18nError('derr.forbidden', { code });
+      if (detail) throw new Error(`${detail} ${code}`);
+      throw i18nError('derr.unknown', { code });
     }
     const data = await res.json();
     all.push(...(data.files || []));
@@ -117,6 +136,6 @@ export function listImages(folderId) {
   return driveList({
     q: `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
     orderBy: 'name',
-    fields: 'nextPageToken, files(id, name, thumbnailLink, imageMediaMetadata(width, height, rotation))',
+    fields: 'nextPageToken, files(id, name, size, mimeType, thumbnailLink, imageMediaMetadata(width, height, rotation))',
   });
 }

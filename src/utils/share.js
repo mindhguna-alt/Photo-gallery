@@ -20,8 +20,9 @@ export function decodePayload(str) {
   }
 }
 
-export function buildGalleryUrl(payload) {
-  return `${window.location.origin}/g?d=${encodePayload(payload)}`;
+export function buildGalleryUrl(payload, { externalBrowser = false } = {}) {
+  // openExternalBrowser=1 : เมื่อเปิดลิงก์จากแชต Line จะเด้งไปเปิดใน Safari/Chrome (ดาวน์โหลดรูปได้เสถียรกว่า)
+  return `${window.location.origin}/g?d=${encodePayload(payload)}${externalBrowser ? '&openExternalBrowser=1' : ''}`;
 }
 
 // ---------- ข้อมูลสตูดิโอที่ฝังในลิงก์ (ช่างภาพแต่ละคนมีของตัวเอง) ----------
@@ -59,11 +60,12 @@ export function resolveStudio(payload, defaults) {
   return out;
 }
 
-export function formatThaiDate(dateStr) {
+/** จัดรูปแบบวันที่ตามภาษา (ไทย = พ.ศ., อังกฤษ = ค.ศ.) */
+export function formatDate(dateStr, lang = 'th') {
   if (!dateStr) return '';
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export async function copyText(text) {

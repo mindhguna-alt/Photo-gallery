@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { thumbUrl, fallbackFileImage, downloadUrl } from '../utils/drive.js';
+import { thumbUrl, fallbackFileImage } from '../utils/drive.js';
+import { useI18n } from '../i18n/index.jsx';
 
-export default function Lightbox({ images, index, onClose, onChange }) {
+export default function Lightbox({ images, index, onClose, onChange, onDownload, busyId }) {
   const touch = useRef({ x: 0, y: 0 });
+  const { t } = useI18n();
   const file = images[index];
 
   const prev = useCallback(() => onChange((index - 1 + images.length) % images.length), [index, images.length, onChange]);
@@ -55,17 +57,16 @@ export default function Lightbox({ images, index, onClose, onChange }) {
           {index + 1} / {images.length}
         </span>
         <div className="flex items-center gap-2">
-          <a
-            href={downloadUrl(file.id)}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-full bg-gold-500 px-4 py-2 text-xs font-medium text-ongold"
+          <button
+            onClick={() => onDownload(file)}
+            disabled={busyId === file.id}
+            className="rounded-full bg-gold-500 px-4 py-2 text-xs font-medium text-ongold disabled:opacity-60"
           >
-            ⬇ ดาวน์โหลดรูปนี้
-          </a>
+            {busyId === file.id ? t('lb.loading') : t('lb.download')}
+          </button>
           <button
             onClick={onClose}
-            aria-label="ปิด"
+            aria-label={t('common.close')}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-lg"
           >
             ✕
@@ -90,7 +91,7 @@ export default function Lightbox({ images, index, onClose, onChange }) {
             e.stopPropagation();
             prev();
           }}
-          aria-label="ก่อนหน้า"
+          aria-label={t('lb.prev')}
           className="absolute left-2 hidden h-11 w-11 items-center justify-center rounded-full bg-white/10 text-xl hover:bg-white/20 md:flex"
         >
           ‹
@@ -100,7 +101,7 @@ export default function Lightbox({ images, index, onClose, onChange }) {
             e.stopPropagation();
             next();
           }}
-          aria-label="ถัดไป"
+          aria-label={t('lb.next')}
           className="absolute right-2 hidden h-11 w-11 items-center justify-center rounded-full bg-white/10 text-xl hover:bg-white/20 md:flex"
         >
           ›

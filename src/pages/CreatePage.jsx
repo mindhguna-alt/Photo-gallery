@@ -4,6 +4,8 @@ import InstallPrompt from '../components/InstallPrompt.jsx';
 import QRImage, { useQrDataUrl, downloadDataUrl } from '../components/QRImage.jsx';
 import { extractFolderId, extractFileId, hasApiKey } from '../utils/drive.js';
 import { buildGalleryUrl, copyText, packStudio } from '../utils/share.js';
+import LangSwitch from '../components/LangSwitch.jsx';
+import { useI18n } from '../i18n/index.jsx';
 import studioConfig from '../config/studioConfig.js';
 import {
   THEME_PRESETS,
@@ -28,17 +30,17 @@ function loadTheme() {
   return base;
 }
 
-// ช่องกรอกข้อมูลสตูดิโอ [ชื่อฟิลด์, ป้ายกำกับ, ตัวอย่าง]
+// ช่องกรอกข้อมูลสตูดิโอ [ชื่อฟิลด์, ตัวอย่าง] — ป้ายกำกับอยู่ใน i18n (field.*)
 const STUDIO_FIELDS = [
-  ['studioName', 'ชื่อสตูดิโอ', 'Meelux Studio'],
-  ['tagline', 'คำโปรย', 'Wedding & Event Photography'],
-  ['logoUrl', 'ลิงก์โลโก้ (ไม่บังคับ — ลิงก์รูปหรือลิงก์แชร์ไฟล์ Drive)', 'https://drive.google.com/file/d/.../view'],
-  ['lineId', 'Line ID', '@meeluxstudio'],
-  ['lineUrl', 'ลิงก์แอด Line (เว้นว่างได้ ระบบสร้างจาก Line ID ให้)', 'https://line.me/ti/p/~@meeluxstudio'],
-  ['phone', 'เบอร์โทรศัพท์', '081-234-5678'],
-  ['facebookName', 'ชื่อเพจ Facebook', 'Meelux Studio'],
-  ['facebookUrl', 'ลิงก์เพจ Facebook', 'https://facebook.com/...'],
-  ['instagramUrl', 'ลิงก์ Instagram (ไม่บังคับ)', 'https://instagram.com/...'],
+  ['studioName', 'Meelux Studio'],
+  ['tagline', 'Wedding & Event Photography'],
+  ['logoUrl', 'https://drive.google.com/file/d/.../view'],
+  ['lineId', '@meeluxstudio'],
+  ['lineUrl', 'https://line.me/ti/p/~@meeluxstudio'],
+  ['phone', '081-234-5678'],
+  ['facebookName', 'Meelux Studio'],
+  ['facebookUrl', 'https://facebook.com/...'],
+  ['instagramUrl', 'https://instagram.com/...'],
 ];
 
 function loadProfile() {
@@ -52,6 +54,7 @@ function loadProfile() {
 }
 
 export default function CreatePage() {
+  const { t, lang } = useI18n();
   const [studio, setStudio] = useState(loadProfile);
   const [theme, setTheme] = useState(loadTheme);
   const [title, setTitle] = useState('');
@@ -62,6 +65,13 @@ export default function CreatePage() {
   const [error, setError] = useState('');
   const [resultUrl, setResultUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [externalBrowser, setExternalBrowser] = useState(() => {
+    try {
+      return localStorage.getItem('externalBrowser') !== '0';
+    } catch (_) {
+      return true;
+    }
+  });
 
   const qrPng = useQrDataUrl(resultUrl, 800);
 
@@ -71,12 +81,12 @@ export default function CreatePage() {
     setCopied(false);
 
     const folderId = extractFolderId(folderLink);
-    if (!title.trim()) return setError('กรุณากรอกชื่อบ่าวสาว / ชื่องาน');
-    if (!folderId) return setError('ลิงก์โฟลเดอร์ Google Drive ไม่ถูกต้อง — ลองคัดลอกลิงก์จากปุ่ม "แชร์" ใหม่อีกครั้ง');
+    if (!title.trim()) return setError(t('create.errTitle'));
+    if (!folderId) return setError(t('create.errFolder'));
 
     const payload = { n: title.trim(), d: date, f: folderId, s: packStudio(studio) };
-    const t = packTheme(theme);
-    if (t) payload.t = t; // โทนสีที่เลือก (ธีมเริ่มต้นไม่ต้องฝัง)
+    const packed = packTheme(theme);
+    if (packed) payload.t = packed; // โทนสีที่เลือก (ธีมเริ่มต้นไม่ต้องฝัง)
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(studio)); // จำข้อมูลสตูดิโอไว้ใช้ครั้งต่อไป
       localStorage.setItem(THEME_KEY, JSON.stringify(theme)); // จำโทนสีที่เลือกไว้
@@ -85,10 +95,15 @@ export default function CreatePage() {
     }
     if (coverMode === 'custom') {
       const coverId = extractFileId(coverLink);
-      if (!coverId) return setError('ลิงก์รูปปกไม่ถูกต้อง — ต้องเป็นลิงก์แชร์ "ไฟล์รูป" จาก Google Drive');
+      if (!coverId) return setError(t('create.errCover'));
       payload.c = coverId;
     }
-    setResultUrl(buildGalleryUrl(payload));
+    try {
+      localStorage.setItem('externalBrowser', externalBrowser ? '1' : '0');
+    } catch (_) {
+      /* ignore */
+    }
+    setResultUrl(buildGalleryUrl(payload, { externalBrowser }));
   };
 
   const onCopy = async () => {
@@ -98,38 +113,38 @@ export default function CreatePage() {
   };
 
   return (
-    <div className="min-h-screen px-4 py-10">
+    <div className="relative min-h-screen px-4 py-10">
+      <LangSwitch className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-20" />
       <div className="mx-auto max-w-lg">
         <StudioLogo studio={studio} size="lg" />
         <InstallPrompt />
-        <h1 className="mt-8 text-center font-serif text-2xl text-gold-300">สร้างหน้าแกลลอรี่ส่งลูกค้า</h1>
-        <p className="mt-1 text-center text-sm text-ivory/50">วางลิงก์โฟลเดอร์หลักเพียงลิงก์เดียว ระบบสร้างแท็บหมวดหมู่ให้อัตโนมัติ</p>
+        <h1 className="mt-8 text-center font-serif text-2xl text-gold-300">{t('create.title')}</h1>
+        <p className="mt-1 text-center text-sm text-ivory/50">{t('create.subtitle')}</p>
 
         {!hasApiKey() && (
           <div className="mt-6 rounded-xl border border-red-400/40 bg-red-500/10 p-4 text-sm text-red-200">
-            ⚠️ ยังไม่ได้ตั้งค่า Google API Key (ตัวแปร <code>VITE_GOOGLE_API_KEY</code>) — หน้าแกลลอรี่จะโหลดรูปไม่ได้
-            ดูวิธีตั้งค่าในไฟล์ README.md
+            {t('create.noKey', { var: 'VITE_GOOGLE_API_KEY' })}
           </div>
         )}
 
         <form onSubmit={onSubmit} className="mt-8 space-y-5 rounded-3xl border border-cocoa-600 bg-cocoa-800/60 p-5">
           <div>
-            <label className="mb-1.5 block text-sm text-gold-300">ชื่อบ่าวสาว / ชื่องาน</label>
+            <label className="mb-1.5 block text-sm text-gold-300">{t('create.eventName')}</label>
             <input
               className="input-dark"
-              placeholder="เช่น งานแต่งคุณเอ & คุณบี"
+              placeholder={t('create.eventPh')}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm text-gold-300">วันที่ถ่ายภาพ</label>
+            <label className="mb-1.5 block text-sm text-gold-300">{t('create.date')}</label>
             <input type="date" className="input-dark" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm text-gold-300">ลิงก์โฟลเดอร์หลัก Google Drive</label>
+            <label className="mb-1.5 block text-sm text-gold-300">{t('create.folder')}</label>
             <input
               className="input-dark"
               inputMode="url"
@@ -138,16 +153,16 @@ export default function CreatePage() {
               onChange={(e) => setFolderLink(e.target.value)}
             />
             <p className="mt-1.5 text-xs text-ivory/40">
-              ต้องตั้งแชร์เป็น "ทุกคนที่มีลิงก์ (ผู้ดู)" — โฟลเดอร์ย่อยข้างในจะกลายเป็นแท็บอัตโนมัติ
+              {t('create.folderHint')}
             </p>
           </div>
 
           <div>
-            <label className="mb-2 block text-sm text-gold-300">รูปภาพส่วนหัว (Cover)</label>
+            <label className="mb-2 block text-sm text-gold-300">{t('create.cover')}</label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                ['auto', 'ใช้รูปแรกในโฟลเดอร์'],
-                ['custom', 'วางลิงก์รูปเอง'],
+                ['auto', t('create.coverAuto')],
+                ['custom', t('create.coverCustom')],
               ].map(([val, label]) => (
                 <button
                   type="button"
@@ -175,7 +190,7 @@ export default function CreatePage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm text-gold-300">โทนสีหน้าแกลลอรี่</label>
+            <label className="mb-2 block text-sm text-gold-300">{t('create.theme')}</label>
             <div className="grid grid-cols-3 gap-2">
               {THEME_PRESETS.map((p) => {
                 const active = theme.mode === 'preset' && theme.presetId === p.id;
@@ -183,7 +198,7 @@ export default function CreatePage() {
                   <button
                     type="button"
                     key={p.id}
-                    onClick={() => setTheme((t) => ({ ...t, mode: 'preset', presetId: p.id }))}
+                    onClick={() => setTheme((prev) => ({ ...prev, mode: 'preset', presetId: p.id }))}
                     className={`rounded-xl border p-2 text-center text-xs transition ${
                       active ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-cocoa-600 text-ivory/60'
                     }`}
@@ -194,7 +209,7 @@ export default function CreatePage() {
                     >
                       <span className="h-3.5 w-3.5 rounded-full" style={{ background: p.accent }} />
                     </span>
-                    {p.name}
+                    {t('theme.' + p.id)}
                   </button>
                 );
               })}
@@ -202,26 +217,26 @@ export default function CreatePage() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => ({ ...t, mode: 'custom' }))}
+              onClick={() => setTheme((prev) => ({ ...prev, mode: 'custom' }))}
               className={`mt-2 w-full rounded-xl border px-3 py-2.5 text-sm transition ${
                 theme.mode === 'custom' ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-cocoa-600 text-ivory/60'
               }`}
             >
-              🎨 กำหนดสีเอง
+              {t('create.custom')}
             </button>
 
             {theme.mode === 'custom' && (
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {[
-                  ['bg', 'สีพื้นหลัง'],
-                  ['accent', 'สีเน้น (ปุ่ม/เส้น/ตัวอักษรเด่น)'],
+                  ['bg', t('create.bgColor')],
+                  ['accent', t('create.accentColor')],
                 ].map(([key, label]) => (
                   <label key={key} className="block text-xs text-ivory/60">
                     {label}
                     <input
                       type="color"
                       value={theme[key]}
-                      onChange={(e) => setTheme((t) => ({ ...t, [key]: e.target.value }))}
+                      onChange={(e) => setTheme((prev) => ({ ...prev, [key]: e.target.value }))}
                       className="mt-1 block h-11 w-full cursor-pointer rounded-lg border border-cocoa-600 bg-transparent"
                     />
                   </label>
@@ -241,10 +256,10 @@ export default function CreatePage() {
                   className="mt-3 rounded-2xl border border-white/10 bg-cocoa-900 p-4 text-center text-ivory"
                 >
                   <p className="font-serif text-xs uppercase tracking-[0.3em] text-gold-400">{studio.studioName || 'Studio'}</p>
-                  <p className="mt-1 font-serif text-lg text-ivory">{title.trim() || 'ชื่องาน'}</p>
+                  <p className="mt-1 font-serif text-lg text-ivory">{title.trim() || t('create.previewEvent')}</p>
                   <div className="mx-auto mt-2 flex max-w-[220px] gap-2">
-                    <span className="flex-1 rounded-full bg-gold-500 py-1.5 text-xs font-medium text-ongold">ดูรูปภาพ</span>
-                    <span className="flex-1 rounded-full border border-gold-500/60 py-1.5 text-xs text-gold-300">ดาวน์โหลด</span>
+                    <span className="flex-1 rounded-full bg-gold-500 py-1.5 text-xs font-medium text-ongold">{t('hero.view')}</span>
+                    <span className="flex-1 rounded-full border border-gold-500/60 py-1.5 text-xs text-gold-300">{t('hero.download')}</span>
                   </div>
                 </div>
               );
@@ -253,12 +268,12 @@ export default function CreatePage() {
 
           <details className="rounded-xl border border-cocoa-600 bg-cocoa-900/40 p-4">
             <summary className="cursor-pointer text-sm text-gold-300">
-              ข้อมูลสตูดิโอของคุณ (แสดงบนหน้าแกลลอรี่) — กรอกครั้งเดียว ระบบจำไว้ให้
+              {t('create.studioInfo')}
             </summary>
             <div className="mt-4 space-y-3">
-              {STUDIO_FIELDS.map(([key, label, ph]) => (
+              {STUDIO_FIELDS.map(([key, ph]) => (
                 <div key={key}>
-                  <label className="mb-1 block text-xs text-ivory/60">{label}</label>
+                  <label className="mb-1 block text-xs text-ivory/60">{t('field.' + key)}</label>
                   <input
                     className="input-dark py-2.5 text-sm"
                     placeholder={ph}
@@ -268,58 +283,71 @@ export default function CreatePage() {
                 </div>
               ))}
               <p className="text-xs text-ivory/40">
-                ข้อมูลนี้จะถูกฝังในลิงก์ของงานนี้ — ช่างภาพแต่ละคนจึงมีชื่อและช่องทางติดต่อเป็นของตัวเอง
+                {t('create.studioNote')}
               </p>
             </div>
           </details>
 
+          <label className="flex items-start gap-3 rounded-xl border border-cocoa-600 p-3 text-sm text-ivory/80">
+            <input
+              type="checkbox"
+              checked={externalBrowser}
+              onChange={(e) => setExternalBrowser(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-[rgb(var(--c-gold-500))]"
+            />
+            <span>
+              {t('create.external')}
+              <span className="block text-xs text-ivory/40">{t('create.externalHint')}</span>
+            </span>
+          </label>
+
           {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
 
           <button type="submit" className="btn-gold w-full py-4 text-base">
-            ✨ สร้างหน้าแกลลอรี่
+            {t('create.submit')}
           </button>
         </form>
 
         {resultUrl && (
           <div className="mt-8 rounded-3xl border border-gold-500/40 bg-cocoa-800 p-5 text-center">
-            <p className="font-serif text-xl text-gold-300">สร้างเรียบร้อยแล้ว 🎉</p>
+            <p className="font-serif text-xl text-gold-300">{t('create.done')}</p>
 
             <div className="mt-4 max-h-24 overflow-y-auto break-all rounded-xl bg-cocoa-900 p-3 text-left text-xs text-ivory/60">
               {resultUrl}
             </div>
 
             <p className="mt-3 text-xs text-ivory/50">
-              ลูกค้าแค่กดลิงก์นี้ก็ดูรูปได้ทันที ไม่ต้องสแกนหรือติดตั้งอะไร
+              {t('create.noScan')}
             </p>
 
             <div className="mt-4 space-y-3">
               <a
-                href={`https://line.me/R/share?text=${encodeURIComponent(`ภาพ${title.trim() ? ' ' + title.trim() : ''} กดดูได้ที่นี่ 👉 ${resultUrl}`)}`}
+                href={`https://line.me/R/share?text=${encodeURIComponent(t('create.lineText', { title: title.trim() ? ' ' + title.trim() : '', url: resultUrl }))}`}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-gold w-full"
               >
-                💬 ส่งลิงก์ให้ลูกค้าทาง Line
+                {t('create.sendLine')}
               </a>
               <div className="grid grid-cols-2 gap-3">
                 <button onClick={onCopy} className="btn-outline">
-                  {copied ? '✓ ก๊อปแล้ว' : 'ก๊อปปี้ลิงก์'}
+                  {copied ? t('create.copied') : t('create.copy')}
                 </button>
                 <a href={resultUrl} target="_blank" rel="noreferrer" className="btn-outline">
-                  เปิดดูตัวอย่าง
+                  {t('create.preview')}
                 </a>
               </div>
             </div>
 
             <details className="mt-5 rounded-xl border border-cocoa-600 p-3 text-center">
-              <summary className="cursor-pointer text-sm text-ivory/60">แสดง QR Code (ไว้ให้แขกในงานสแกน)</summary>
+              <summary className="cursor-pointer text-sm text-ivory/60">{t('create.showQr')}</summary>
               <div className="mt-4 flex flex-col items-center">
                 <QRImage value={resultUrl} size={200} />
                 <button
                   className="btn-outline mt-4"
                   onClick={() => qrPng && downloadDataUrl(qrPng, 'gallery-qr.png')}
                 >
-                  ⬇ ดาวน์โหลด QR Code (PNG)
+                  {t('create.dlQr')}
                 </button>
               </div>
             </details>
