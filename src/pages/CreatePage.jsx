@@ -6,6 +6,8 @@ import { extractFolderId, extractFileId, hasApiKey } from '../utils/drive.js';
 import { buildGalleryUrl, copyText, packStudio } from '../utils/share.js';
 import LangSwitch from '../components/LangSwitch.jsx';
 import { useI18n } from '../i18n/index.jsx';
+import { Link } from 'react-router-dom';
+import { EVENT_TYPES, DEFAULT_EVENT_TYPE, addHistory, loadHistory } from '../utils/history.js';
 import studioConfig from '../config/studioConfig.js';
 import {
   THEME_PRESETS,
@@ -57,6 +59,15 @@ export default function CreatePage() {
   const { t, lang } = useI18n();
   const [studio, setStudio] = useState(loadProfile);
   const [theme, setTheme] = useState(loadTheme);
+  const [eventType, setEventType] = useState(() => {
+    try {
+      return localStorage.getItem('lastEventType') || DEFAULT_EVENT_TYPE;
+    } catch (_) {
+      return DEFAULT_EVENT_TYPE;
+    }
+  });
+  const [customType, setCustomType] = useState('');
+  const [historyCount, setHistoryCount] = useState(() => loadHistory().length);
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(today());
   const [folderLink, setFolderLink] = useState('');
@@ -103,7 +114,24 @@ export default function CreatePage() {
     } catch (_) {
       /* ignore */
     }
-    setResultUrl(buildGalleryUrl(payload, { externalBrowser }));
+    const url = buildGalleryUrl(payload, { externalBrowser });
+    setResultUrl(url);
+    // เก็บเป็นประวัติ จัดหมวดตามประเภทงาน
+    setHistoryCount(
+      addHistory({
+        folder: folderId,
+        title: title.trim(),
+        date,
+        type: eventType,
+        customType: eventType === 'other' ? customType.trim() : '',
+        url,
+      }).length,
+    );
+    try {
+      localStorage.setItem('lastEventType', eventType);
+    } catch (_) {
+      /* ignore */
+    }
   };
 
   const onCopy = async () => {
@@ -127,7 +155,40 @@ export default function CreatePage() {
           </div>
         )}
 
+        <div className="mt-4 text-center">
+          <Link to="/history" className="btn-outline px-4 py-2 text-sm">
+            {t('create.history', { n: historyCount })}
+          </Link>
+        </div>
+
         <form onSubmit={onSubmit} className="mt-8 space-y-5 rounded-3xl border border-cocoa-600 bg-cocoa-800/60 p-5">
+          <div>
+            <label className="mb-2 block text-sm text-gold-300">{t('create.eventType')}</label>
+            <div className="grid grid-cols-4 gap-2">
+              {EVENT_TYPES.map((x) => (
+                <button
+                  type="button"
+                  key={x.id}
+                  onClick={() => setEventType(x.id)}
+                  className={`rounded-xl border px-1 py-2.5 text-center text-xs transition ${
+                    eventType === x.id ? 'border-gold-500 bg-gold-500/15 text-gold-300' : 'border-cocoa-600 text-ivory/60'
+                  }`}
+                >
+                  <span className="block text-xl">{x.icon}</span>
+                  {t('type.' + x.id)}
+                </button>
+              ))}
+            </div>
+            {eventType === 'other' && (
+              <input
+                className="input-dark mt-3 py-2.5 text-sm"
+                placeholder={t('create.customType')}
+                value={customType}
+                onChange={(e) => setCustomType(e.target.value)}
+              />
+            )}
+          </div>
+
           <div>
             <label className="mb-1.5 block text-sm text-gold-300">{t('create.eventName')}</label>
             <input
