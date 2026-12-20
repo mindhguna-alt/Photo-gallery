@@ -3,6 +3,7 @@ export const EVENT_TYPES = [
   { id: 'wedding', icon: '💍' },
   { id: 'ordination', icon: '🪷' },
   { id: 'event', icon: '🎉' },
+  { id: 'sattha', icon: '🙏' },
   { id: 'other', icon: '📁' },
 ];
 export const DEFAULT_EVENT_TYPE = 'wedding';

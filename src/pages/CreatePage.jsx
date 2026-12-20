@@ -164,7 +164,7 @@ export default function CreatePage() {
         <form onSubmit={onSubmit} className="mt-8 space-y-5 rounded-3xl border border-cocoa-600 bg-cocoa-800/60 p-5">
           <div>
             <label className="mb-2 block text-sm text-gold-300">{t('create.eventType')}</label>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-1.5">
               {EVENT_TYPES.map((x) => (
                 <button
                   type="button"

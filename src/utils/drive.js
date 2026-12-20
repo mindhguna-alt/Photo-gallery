@@ -123,16 +123,25 @@ async function driveList(params) {
 }
 
 /** ค้นหาโฟลเดอร์ย่อยทั้งหมด เรียงตามชื่อ */
-export function listSubfolders(parentId) {
-  return driveList({
+export async function listSubfolders(parentId) {
+  return sortByName(await driveList({
     q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
     orderBy: 'name',
     fields: 'nextPageToken, files(id, name)',
-  });
+  }));
 }
 
+/** เรียงชื่อแบบธรรมชาติ: IMG_2 มาก่อน IMG_10, 01_ มาก่อน 02_ (orderBy ของ Drive เรียงตามตัวอักษรล้วน) */
+const collator = new Intl.Collator(['th', 'en'], { numeric: true, sensitivity: 'base' });
+export const sortByName = (list) =>
+  [...list].sort((a, b) => collator.compare(a.name || '', b.name || '') || (a.id < b.id ? -1 : 1));
+
 /** ดึงรูปภาพในโฟลเดอร์ เรียงตามชื่อไฟล์ */
-export function listImages(folderId) {
+export async function listImages(folderId) {
+  return sortByName(await fetchImages(folderId));
+}
+
+function fetchImages(folderId) {
   return driveList({
     q: `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
     orderBy: 'name',
