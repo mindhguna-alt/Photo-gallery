@@ -13,8 +13,8 @@ export const isLineApp = () => /\bLine\//i.test(navigator.userAgent);
 export const canShareFiles = () =>
   typeof navigator.canShare === 'function' && typeof navigator.share === 'function';
 
-/** iPhone/iPad: ใช้เมนูแชร์ (กด "บันทึกรูปภาพ" ลงอัลบั้มได้ครั้งละหลายรูป) ที่เหลือใช้ดาวน์โหลดปกติ */
-export const shouldUseShareSheet = () => isIos() && canShareFiles();
+/** ปิดการรวมไฟล์ใน RAM สำหรับ Batch บน iOS เพื่อกันค้าง (ใช้ Share Sheet เฉพาะโหลดรูปเดียว) */
+export const shouldUseShareSheet = () => false;
 
 export function formatBytes(n) {
   if (!n) return '';
@@ -23,37 +23,57 @@ export function formatBytes(n) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
+/** บันทึกไฟล์และคืนหน่วยความจำ (RAM) ทันที */
 export function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  // หน่วงเล็กน้อยให้เบราว์เซอร์เริ่มรับไฟล์แล้วสั่ง revokeObjectURL ทันทีเพื่อล้าง RAM บน iOS
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-/** ดึงไฟล์ 1 ไฟล์เป็น Blob (ลองซ้ำเมื่อเน็ตสะดุด) */
-export async function fetchBlob(id, signal) {
+/** ดึงไฟล์ 1 ไฟล์เป็น Blob พร้อมระบบ Timeout 15 วินาที */
+export async function fetchBlob(id, signal, timeoutMs = 15000) {
   let lastErr;
-  for (let t = 0; t < 3; t += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Timeout')), timeoutMs);
+
+    const onParentAbort = () => controller.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+
     try {
       // eslint-disable-next-line no-await-in-loop
-      const res = await fetch(mediaUrl(id), { signal });
+      const res = await fetch(mediaUrl(id), { signal: controller.signal });
       if (!res.ok) {
         const e = new Error(`HTTP ${res.status}`);
         e.status = res.status;
         throw e;
       }
       // eslint-disable-next-line no-await-in-loop
-      return await res.blob();
+      const blob = await res.blob();
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onParentAbort);
+      return blob;
     } catch (e) {
-      if (e.name === 'AbortError') throw e;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onParentAbort);
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       lastErr = e;
-      if (e.status === 403 || e.status === 404) break; // ลองซ้ำไม่ช่วย
+      if (e.status === 403 || e.status === 404) break;
       // eslint-disable-next-line no-await-in-loop
-      await sleep(700 * (t + 1));
+      await sleep(700);
     }
   }
   throw lastErr;
@@ -74,7 +94,7 @@ const asImageFile = (blob, file) =>
 /** ดาวน์โหลดรูปเดียว */
 export async function downloadOne(file) {
   const blob = await fetchBlob(file.id);
-  if (shouldUseShareSheet()) {
+  if (isIos() && canShareFiles()) {
     try {
       const f = asImageFile(blob, file);
       if (navigator.canShare({ files: [f] })) {
@@ -82,54 +102,50 @@ export async function downloadOne(file) {
         return;
       }
     } catch (e) {
-      if (e.name === 'AbortError') return; // ผู้ใช้กดปิดเมนูแชร์
-      // แชร์ไม่ได้ ใช้ดาวน์โหลดปกติต่อ
+      if (e.name === 'AbortError') return;
     }
   }
   saveBlob(blob, file.name);
 }
 
-/** ดาวน์โหลดหลายรูปทีละไฟล์ต่อเนื่อง (คอมพิวเตอร์ / Android) */
+/** ดาวน์โหลดแบบคิวเรียงทีละ 1 รูป + หน่วงเวลา 700ms + ข้ามอัตโนมัติหากรูปไหนเกิน 15 วินาที */
 export async function saveSequential(files, { onProgress, signal } = {}) {
   let done = 0;
+  let skipped = 0;
+  const total = files.length;
+
   for (const file of files) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    // eslint-disable-next-line no-await-in-loop
-    const blob = await fetchBlob(file.id, signal);
-    saveBlob(blob, file.name);
     done += 1;
-    onProgress?.(done, file.name);
-    // eslint-disable-next-line no-await-in-loop
-    await sleep(350); // เว้นจังหวะให้เบราว์เซอร์รับดาวน์โหลดต่อเนื่องได้
-  }
-}
+    onProgress?.(done, total, file.name, skipped);
 
-/** iPhone/iPad: แบ่งเป็นชุดละไม่เกิน N รูป / ขนาดรวมไม่เกิน maxBytes */
-export function chunkFiles(files, maxCount = 10, maxBytes = 80 * 1024 * 1024) {
-  const chunks = [];
-  let cur = [];
-  let bytes = 0;
-  files.forEach((f) => {
-    const s = Number(f.size) || 4 * 1024 * 1024;
-    if (cur.length && (cur.length >= maxCount || bytes + s > maxBytes)) {
-      chunks.push(cur);
-      cur = [];
-      bytes = 0;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const blob = await fetchBlob(file.id, signal, 15000);
+      saveBlob(blob, file.name);
+    } catch (e) {
+      if (signal?.aborted || e.name === 'AbortError') {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      // หากเกิด Error 403 โควตาเต็มให้หยุดทันที แต่ถ้ารูปเดียวเสียหรือหมดเวลา 15 วินาที ให้ข้ามไปรูปถัดไปไม่ให้ค้าง
+      if (e.status === 403) throw e;
+      skipped += 1;
     }
-    cur.push(f);
-    bytes += s;
-  });
-  if (cur.length) chunks.push(cur);
-  return chunks;
+
+    if (done < total) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(700); // หน่วงเวลา 700ms กัน Safari/Chrome บล็อกป๊อปอัป
+    }
+  }
+  return { done, skipped };
 }
 
-/** ดึงรูปชุดหนึ่งมาเตรียมไว้ในหน่วยความจำ (เป็น File พร้อมแชร์) */
-export async function prepareFiles(files, signal) {
-  const out = [];
-  for (const f of files) {
-    // eslint-disable-next-line no-await-in-loop
-    const blob = await fetchBlob(f.id, signal);
-    out.push(asImageFile(blob, f));
+/** แบ่งชุดละ 10 รูป */
+export function chunkFiles(files, maxCount = 10) {
+  const chunks = [];
+  for (let i = 0; i < files.length; i += maxCount) {
+    chunks.push(files.slice(i, i + maxCount));
   }
-  return out;
+  return chunks;
 }
