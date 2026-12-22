@@ -2,35 +2,29 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cleanFolderName, folderUrl } from '../utils/drive.js';
 import {
   formatBytes,
-  saveBlob,
   saveSequential,
   chunkFiles,
-  prepareFiles,
   explainError,
-  shouldUseShareSheet,
+  isIos,
   isLineApp,
 } from '../utils/download.js';
 import { useI18n, errorText } from '../i18n/index.jsx';
 
-/**
- * หน้าต่างดาวน์โหลด (เด้งจากด้านล่าง)
- * - preset = { files, title }  : ดาวน์โหลดรูปที่เลือกไว้
- * - ไม่มี preset              : ให้เลือกขอบเขต (ทั้งงาน / แยกหมวด) ก่อน
- * ดาวน์โหลดเป็นไฟล์รูปแยกไฟล์ ไม่ใช้ ZIP
- */
 export default function DownloadModal({ payload, folders, getImages, preset, onClose }) {
   const { t, lang } = useI18n();
-  const shareMode = useMemo(() => shouldUseShareSheet(), []);
+  const iosDevice = useMemo(() => isIos(), []);
   const [step, setStep] = useState(preset ? 'confirm' : 'scope'); // scope | loading | confirm
   const [files, setFiles] = useState(preset ? preset.files : []);
   const [title, setTitle] = useState(preset ? preset.title : '');
   const [error, setError] = useState(null);
 
-  // สถานะการดาวน์โหลดแบบต่อเนื่อง (คอมพิวเตอร์/Android)
+  // สถานะการดาวน์โหลดแบบต่อเนื่อง (คอมพิวเตอร์ / Android)
   const [run, setRun] = useState({ status: 'idle', done: 0, current: '', msg: '' });
-  // สถานะแบบชุด (iPhone/iPad ผ่านเมนูแชร์)
+
+  // สถานะการดาวน์โหลดแบบแบ่งชุดละ 10 รูป (iPhone / iPad)
   const [chunks, setChunks] = useState([]);
-  const [started, setStarted] = useState(false);
+  const [activeChunkIdx, setActiveChunkIdx] = useState(-1);
+  const [chunkProgress, setChunkProgress] = useState({ done: 0, total: 0 });
   const abortRef = useRef(null);
 
   const totalBytes = useMemo(() => files.reduce((a, f) => a + (Number(f.size) || 0), 0), [files]);
@@ -46,6 +40,13 @@ export default function DownloadModal({ payload, folders, getImages, preset, onC
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folders, payload.f, lang]);
+
+  useEffect(() => {
+    if (iosDevice && files.length > 0) {
+      setChunks(chunkFiles(files, 10).map((list) => ({ files: list, status: 'idle', skipped: 0 })));
+      setActiveChunkIdx(-1);
+    }
+  }, [iosDevice, files]);
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && close();
@@ -80,21 +81,26 @@ export default function DownloadModal({ payload, folders, getImages, preset, onC
     }
   };
 
-  /* ---------- คอมพิวเตอร์ / Android: ดาวน์โหลดต่อเนื่องทีละไฟล์ ---------- */
+  /* ---------- คอมพิวเตอร์ / Android: โหลดเรียงทีละรูป ---------- */
   const startSequential = async () => {
     const ac = new AbortController();
     abortRef.current = ac;
     setRun({ status: 'running', done: 0, current: '', msg: '' });
     let done = 0;
     try {
-      await saveSequential(files, {
+      const res = await saveSequential(files, {
         signal: ac.signal,
-        onProgress: (d, name) => {
+        onProgress: (d, _tot, name) => {
           done = d;
           setRun({ status: 'running', done: d, current: name, msg: '' });
         },
       });
-      setRun({ status: 'done', done: files.length, current: '', msg: '' });
+      setRun({
+        status: 'done',
+        done: files.length,
+        current: '',
+        msg: res.skipped > 0 ? `(ข้ามรูปที่โหลดไม่สำเร็จ ${res.skipped} รูป)` : '',
+      });
     } catch (e) {
       setRun({
         status: e.name === 'AbortError' ? 'idle' : 'error',
@@ -105,46 +111,47 @@ export default function DownloadModal({ payload, folders, getImages, preset, onC
     }
   };
 
-  const cancelRun = () => abortRef.current?.abort();
-
-  /* ---------- iPhone / iPad: เตรียมเป็นชุด แล้วกดบันทึกผ่านเมนูแชร์ ---------- */
-  const startShare = () => {
-    abortRef.current = new AbortController();
-    setChunks(chunkFiles(files).map((list) => ({ files: list, status: 'wait', objs: null, err: '' })));
-    setStarted(true);
+  const cancelRun = () => {
+    abortRef.current?.abort();
+    setActiveChunkIdx(-1);
+    setChunks((prev) => prev.map((c) => (c.status === 'running' ? { ...c, status: 'idle' } : c)));
   };
 
-  useEffect(() => {
-    if (!shareMode || !started) return;
-    if (chunks.some((c) => c.status === 'prep')) return;
-    if (chunks.filter((c) => c.status === 'ready').length >= 2) return;
-    const i = chunks.findIndex((c) => c.status === 'wait');
-    if (i < 0) return;
-    setChunks((prev) => prev.map((c, k) => (k === i ? { ...c, status: 'prep' } : c)));
-    prepareFiles(chunks[i].files, abortRef.current?.signal)
-      .then((objs) => setChunks((prev) => prev.map((c, k) => (k === i ? { ...c, status: 'ready', objs } : c))))
-      .catch((e) =>
-        setChunks((prev) => prev.map((c, k) => (k === i ? { ...c, status: 'error', err: explainError(e) } : c)))
-      );
-  }, [chunks, started, shareMode]);
+  /* ---------- iPhone / iPad: โหลดแบ่งชุดละ 10 รูป (Sequential + 700ms + ล้าง RAM ทันที) ---------- */
+  const downloadChunkIos = async (idx) => {
+    if (activeChunkIdx !== -1) return; // ป้องกันการกดซ้อนระหว่างโหลด
+    const target = chunks[idx];
+    if (!target) return;
 
-  const saveChunk = async (i) => {
-    const c = chunks[i];
-    if (!c?.objs) return;
-    const markSaved = () => setChunks((prev) => prev.map((x, k) => (k === i ? { ...x, status: 'saved', objs: null } : x)));
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setActiveChunkIdx(idx);
+    setChunkProgress({ done: 1, total: target.files.length });
+    setChunks((prev) => prev.map((c, i) => (i === idx ? { ...c, status: 'running' } : c)));
+
     try {
-      await navigator.share({ files: c.objs });
-      markSaved();
+      const res = await saveSequential(target.files, {
+        signal: ac.signal,
+        onProgress: (d, tot) => {
+          setChunkProgress({ done: d, total: tot });
+        },
+      });
+      setChunks((prev) =>
+        prev.map((c, i) => (i === idx ? { ...c, status: 'done', skipped: res.skipped } : c))
+      );
     } catch (e) {
-      if (e.name === 'AbortError') return; // ปิดเมนูแชร์เอง ยังกดบันทึกใหม่ได้
-      c.objs.forEach((f) => saveBlob(f, f.name)); // แชร์ไม่ได้ ใช้ดาวน์โหลดปกติแทน
-      markSaved();
+      const isAbort = e.name === 'AbortError';
+      setChunks((prev) =>
+        prev.map((c, i) => (i === idx ? { ...c, status: isAbort ? 'idle' : 'error' } : c))
+      );
+      if (!isAbort) setError(e);
+    } finally {
+      setActiveChunkIdx(-1);
+      abortRef.current = null;
     }
   };
 
-  const retryChunk = (i) => setChunks((prev) => prev.map((c, k) => (k === i ? { ...c, status: 'wait', err: '' } : c)));
-
-  const allSaved = chunks.length > 0 && chunks.every((c) => c.status === 'saved');
+  const allChunksDone = chunks.length > 0 && chunks.every((c) => c.status === 'done');
   const pct = files.length ? Math.round((run.done / files.length) * 100) : 0;
 
   return (
@@ -201,7 +208,7 @@ export default function DownloadModal({ payload, folders, getImages, preset, onC
             {files.length === 0 && <p className="mt-4 text-center text-sm text-ivory/60">{t('dl.none')}</p>}
 
             {/* คอมพิวเตอร์ / Android */}
-            {files.length > 0 && !shareMode && (
+            {files.length > 0 && !iosDevice && (
               <div className="mt-4">
                 {run.status === 'idle' || run.status === 'error' ? (
                   <button className="btn-gold w-full py-3.5 text-base" onClick={startSequential}>
@@ -214,93 +221,25 @@ export default function DownloadModal({ payload, folders, getImages, preset, onC
                     <div className="h-2.5 overflow-hidden rounded-full bg-cocoa-700">
                       <div className="h-full rounded-full bg-gold-500 transition-all" style={{ width: `${pct}%` }} />
                     </div>
-                    <p className="mt-2 text-center text-sm text-ivory/80">
-                      {t('dl.progress', { done: run.done, total: files.length })}
+                    <p className="mt-2 text-center text-sm font-medium text-gold-300">
+                      กำลังโหลด {run.done}/{files.length}...
                     </p>
                     <p className="truncate text-center text-xs text-ivory/40">{run.current}</p>
                     <button className="btn-outline mt-3 w-full" onClick={cancelRun}>
-                      {t('dl.stop')}
+                      ยกเลิกการดาวน์โหลด
                     </button>
                   </div>
                 )}
 
                 {run.status === 'done' && (
                   <p className="rounded-xl bg-gold-500/15 p-4 text-center text-sm text-gold-300">
-                    {t('dl.done', { n: files.length })}
+                    {t('dl.done', { n: files.length })} {run.msg}
                   </p>
                 )}
-                {run.msg && <p className="mt-3 text-center text-sm text-ivory/70">{run.msg}</p>}
-                <p className="mt-3 text-center text-[11px] leading-relaxed text-ivory/40">
-                  {t('dl.multiHint')}
-                </p>
+                {run.msg && run.status !== 'done' && <p className="mt-3 text-center text-sm text-ivory/70">{run.msg}</p>}
               </div>
             )}
 
-            {/* iPhone / iPad */}
-            {files.length > 0 && shareMode && (
-              <div className="mt-4">
-                {!started ? (
-                  <button className="btn-gold w-full py-3.5 text-base" onClick={startShare}>
-                    {t('dl.prepare', { n: files.length })}
-                  </button>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-xs leading-relaxed text-ivory/60">
-                      {t('dl.iosHint')}
-                    </p>
-                    {chunks.map((c, i) => (
-                      <div key={i} className="flex items-center justify-between rounded-xl border border-cocoa-600 px-4 py-2.5 text-sm">
-                        <span>
-                          {t('dl.chunk', { i: i + 1 })}{' '}
-                          <span className="text-ivory/50">{t('dl.chunkCount', { n: c.files.length })}</span>
-                        </span>
-                        {c.status === 'wait' && <span className="text-ivory/40">{t('dl.wait')}</span>}
-                        {c.status === 'prep' && <span className="animate-pulse text-gold-300">{t('dl.prep')}</span>}
-                        {c.status === 'ready' && (
-                          <button className="rounded-full bg-gold-500 px-4 py-1.5 text-xs font-medium text-ongold" onClick={() => saveChunk(i)}>
-                            {t('dl.save')}
-                          </button>
-                        )}
-                        {c.status === 'saved' && <span className="text-gold-300">{t('dl.saved')}</span>}
-                        {c.status === 'error' && (
-                          <button className="rounded-full border border-gold-500/60 px-3 py-1.5 text-xs text-gold-300" onClick={() => retryChunk(i)}>
-                            {t('dl.retry')}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    {chunks.some((c) => c.status === 'error') && (
-                      <p className="text-xs text-red-500">{chunks.find((c) => c.status === 'error')?.err}</p>
-                    )}
-                    {allSaved && <p className="rounded-xl bg-gold-500/15 p-3 text-center text-sm text-gold-300">{t('dl.allSaved')}</p>}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!preset && step === 'confirm' && run.status !== 'running' && !started && (
-              <button
-                className="mt-3 w-full text-center text-xs text-ivory/50 underline"
-                onClick={() => {
-                  setStep('scope');
-                  setRun({ status: 'idle', done: 0, current: '', msg: '' });
-                }}
-              >
-                {t('dl.another')}
-              </button>
-            )}
-          </div>
-        )}
-
-        <a
-          href={folderUrl(payload.f)}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-5 block text-center text-xs text-ivory/40 underline"
-        >
-          {t('dl.fallback')}
-        </a>
-      </div>
-    </div>
-  );
-}
+            {/* iPhone / iPad: แบ่งชุดละ 10 รูป โหลดเรียงทีละรูปไม่ค้าง */}
+            {files.length > 0 && iosDevice && (
+              <div className="mt-4 space-y-2.5">
